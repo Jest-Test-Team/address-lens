@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -102,7 +103,7 @@ func (s *Service) Lookup(ctx context.Context, input, network string) (Response, 
 	return resp, nil
 }
 
-// ask queries every provider concurrently. Results keep the providers' order.
+// ask queries every provider concurrently and returns the answers ordered by Rank.
 func (s *Service) ask(ctx context.Context, q Query) []Result {
 	out := make([]Result, len(s.providers))
 	var wg sync.WaitGroup
@@ -114,7 +115,28 @@ func (s *Service) ask(ctx context.Context, q Query) []Result {
 		}()
 	}
 	wg.Wait()
+	// Stable, so providers with the same rank keep their configured order.
+	sort.SliceStable(out, func(i, j int) bool { return Rank(out[i]) < Rank(out[j]) })
 	return out
+}
+
+// Rank orders answers by how much they tell the reader: a risk record first, then a "no record"
+// from a source that covers the chain, then one carrying a caveat, then failures, and last the
+// sources that did not check at all.
+func Rank(r Result) int {
+	switch r.Status {
+	case StatusFlagged:
+		return 0
+	case StatusNoRecord:
+		if r.Caveat != "" {
+			return 2
+		}
+		return 1
+	case StatusError, StatusQuotaExceeded:
+		return 3
+	default: // unsupported, not configured
+		return 4
+	}
 }
 
 func (s *Service) askOne(ctx context.Context, p Provider, q Query) Result {

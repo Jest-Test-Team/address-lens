@@ -98,6 +98,40 @@ func TestValidAddressGoesToEveryProviderInOrder(t *testing.T) {
 	}
 }
 
+// result is a provider that returns a fixed Result.
+type result struct {
+	id string
+	r  Result
+}
+
+func (p *result) Info() Info                           { return Info{ID: p.id, Name: p.id, CacheFor: time.Hour} }
+func (p *result) Lookup(context.Context, Query) Result { return p.r }
+
+func TestResultsWithSomethingToSayComeFirst(t *testing.T) {
+	svc := newService(t,
+		&result{"unsupported", Result{Status: StatusUnsupported}},
+		&result{"not-configured", Result{Status: StatusNotConfigured}},
+		&result{"error", Result{Status: StatusError}},
+		&result{"no-record-caveat", Result{Status: StatusNoRecord, Caveat: "low coverage"}},
+		&result{"no-record", Result{Status: StatusNoRecord}},
+		&result{"quota", Result{Status: StatusQuotaExceeded}},
+		&result{"flagged", Result{Status: StatusFlagged}},
+	)
+	resp, err := svc.Lookup(context.Background(), "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, r := range resp.Results {
+		got = append(got, r.Provider)
+	}
+	// Equal ranks keep the configured order: error before quota, unsupported before not-configured.
+	want := "flagged,no-record,no-record-caveat,error,quota,unsupported,not-configured"
+	if strings.Join(got, ",") != want {
+		t.Fatalf("order %s\nwant  %s", strings.Join(got, ","), want)
+	}
+}
+
 func TestEVMDefaultsToEthereumAndAcceptsANetwork(t *testing.T) {
 	p := &fake{id: "p", status: StatusNoRecord}
 	svc := newService(t, p)
