@@ -10,7 +10,8 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Superseded pull request runs are cancelled; runs on main are not, so a deploy is never cut off.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
@@ -37,3 +38,40 @@ jobs:
           curl -fs localhost:8080/ | grep -q "Address Lens"
           test "$(curl -fs localhost:8080/version)" = '{"version":"${{ github.sha }}"}'
           docker rm -f al
+
+  # On main, once both jobs pass: trigger the Render deploy hook and wait until the live service
+  # reports this commit, then smoke-test it with an input that calls no external API.
+  deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [test, docker]
+    runs-on: ubuntu-24.04
+    environment:
+      name: production
+      url: https://address-lens.onrender.com
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    steps:
+      - name: deploy hook is configured
+        env:
+          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+        run: |
+          [[ -n "$HOOK" ]] || { echo "::error::Add the RENDER_DEPLOY_HOOK repository secret (Render > Settings > Deploy Hook)."; exit 1; }
+      - uses: estateangela/deploy-and-verify-action@v1
+        with:
+          url: https://address-lens.onrender.com
+          deploy-hook: ${{ secrets.RENDER_DEPLOY_HOOK }}
+          expected-version: ${{ github.sha }}
+          timeout: 900
+          interval: 15
+      - name: smoke test
+        run: |
+          base=https://address-lens.onrender.com
+          curl -fsS "$base/healthz"
+          curl -fsS "$base/" | grep -q "Address Lens"
+          # A mistyped address: answered by chain detection alone, so no provider quota is spent.
+          out=$(curl -fsS -X POST "$base/api/lookup" -H 'Content-Type: application/json' \
+            -d '{"address":"TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6u"}')
+          echo "$out"
+          echo "$out" | grep -q '"results":\[\]'
+          echo "$out" | grep -q 'TRON'
