@@ -69,6 +69,12 @@ func categoryLabel(c string) string {
 	return strings.ReplaceAll(c, "_", " ")
 }
 
+// chainabuseTrust: Chainabuse is not benchmarked, and the card says why.
+var chainabuseTrust = &lookup.Trust{Level: lookup.TrustUntested, Label: "未測", Reasons: []string{
+	"免費額度一個月約 10 次，不足以做基準測試",
+	"只有被回報過的地址才查得到；回報代表有人檢舉，不一定經過查證",
+}}
+
 func (c *Chainabuse) Lookup(ctx context.Context, q lookup.Query) lookup.Result {
 	link := "https://www.chainabuse.com/address/" + url.PathEscape(q.Address)
 	if c.APIKey == "" {
@@ -121,6 +127,7 @@ func (c *Chainabuse) Lookup(ctx context.Context, q lookup.Query) lookup.Result {
 			Status:  lookup.StatusNoRecord,
 			Summary: "Chainabuse 上沒有人回報過這個地址。沒有回報不代表安全：很多詐騙從來沒被回報。",
 			Link:    link,
+			Trust:   chainabuseTrust,
 		}
 	}
 
@@ -160,5 +167,5 @@ func (c *Chainabuse) Lookup(ctx context.Context, q lookup.Query) lookup.Result {
 	if total > len(body.Reports) {
 		summary += fmt.Sprintf("（分類統計只含最近 %d 筆）", len(body.Reports))
 	}
-	return lookup.Result{Status: lookup.StatusFlagged, Summary: summary, Findings: findings, Link: link}
+	return lookup.Result{Status: lookup.StatusFlagged, Summary: summary, Findings: findings, Link: link, Trust: chainabuseTrust}
 }

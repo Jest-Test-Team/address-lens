@@ -170,6 +170,25 @@ code, .you, .chain-pill { font-family: ui-monospace, "SF Mono", Menlo, Consolas,
 .finding-label { color: var(--danger); font-weight: 600; }
 .finding-detail { color: var(--text-2); font-size: 12.5px; overflow-wrap: anywhere; }
 
+.trust {
+  padding: 8px 10px; border-radius: 8px; background: var(--surface-2);
+  display: flex; flex-direction: column; gap: 4px;
+}
+.trust-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.trust-title { color: var(--text-3); font-size: 12px; }
+.trust-badge { padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 650; }
+.trust-high, .trust-official { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.trust-medium { color: var(--warn); background: var(--warn-bg); }
+.trust-low { color: var(--danger); background: var(--danger-bg); }
+.trust-untested { color: var(--text-3); background: var(--surface); }
+.trust-reasons { margin: 0; padding-left: 16px; color: var(--text-2); font-size: 12px; line-height: 1.5; }
+
+.consensus { margin-top: 14px; padding: 10px 14px; border-radius: 12px; font-size: 14px; }
+.consensus-disagree { background: var(--warn-bg); color: var(--warn); font-weight: 600; }
+.consensus-all_flagged { background: var(--danger-bg); color: var(--danger); font-weight: 600; }
+.consensus-none_flagged { background: var(--neutral-bg); color: var(--neutral); }
+.consensus-single, .consensus-none { background: var(--surface-2); color: var(--text-2); }
+
 .card-foot {
   margin-top: auto; padding-top: 8px; border-top: 1px solid var(--border);
   display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;

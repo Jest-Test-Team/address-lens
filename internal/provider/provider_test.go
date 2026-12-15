@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -69,41 +70,107 @@ func TestGoPlusNoRecordIsNotSafe(t *testing.T) {
 	}
 }
 
-func TestGoPlusNoRecordOnAPoorlyCoveredChainCarriesACaveat(t *testing.T) {
-	cov := Coverage{Measured: "2026-12-15", Chains: map[string]ChainCoverage{
-		"tron": {Checked: 30, Flagged: 0},
-		"evm":  {Checked: 30, Flagged: 30},
-	}}
-	srv, _ := serve(t, 200, `{"code":1,"message":"ok","result":{"phishing_activities":"0"}}`)
-	g := &GoPlus{BaseURL: srv.URL, Client: srv.Client(), Coverage: cov}
+func TestGoPlusRatingAndCaveatComeFromTheBenchmark(t *testing.T) {
+	bench := map[string]ChainBench{
+		"tron": {KnownBad: Detection{Checked: 30, Flagged: 0}, Invalid: Refusal{Checked: 12, Rejected: 0}},
+		"evm":  {KnownBad: Detection{Checked: 30, Flagged: 30}, Invalid: Refusal{Checked: 9, Rejected: 9}},
+		"sol":  {KnownBad: Detection{Checked: 4, Flagged: 4}, Invalid: Refusal{Checked: 8, Rejected: 0}},
+	}
+	clean, _ := serve(t, 200, `{"code":1,"message":"ok","result":{"phishing_activities":"0"}}`)
+	g := &GoPlus{BaseURL: clean.URL, Client: clean.Client(), Bench: bench, Measured: "2026-12-16"}
 
 	r := g.Lookup(ctx(), lookup.Query{Address: tronUSDT, Chain: "tron"})
-	for _, want := range []string{"TRON", "30 個", "0 個", "2026-12-15", "參考價值很低"} {
+	if r.Trust == nil || r.Trust.Level != lookup.TrustLow {
+		t.Fatalf("tron trust %+v", r.Trust)
+	}
+	for _, want := range []string{"抓到 0 / 30", "拒絕 0 / 12", "其餘照樣給了結果", "2026-12-16"} {
+		if !strings.Contains(strings.Join(r.Trust.Reasons, "|"), want) {
+			t.Errorf("tron reasons %v lack %q", r.Trust.Reasons, want)
+		}
+	}
+	for _, want := range []string{"TRON", "30 個", "0 個", "參考價值很低"} {
 		if !strings.Contains(r.Caveat, want) {
 			t.Errorf("caveat %q lacks %q", r.Caveat, want)
 		}
 	}
+
 	r = g.Lookup(ctx(), lookup.Query{Address: "0xdAC17F958D2ee523a2206206994597C13D831ec7", Chain: "evm", Network: "ethereum"})
-	if r.Caveat != "" {
-		t.Errorf("well-covered chain got a caveat: %q", r.Caveat)
+	if r.Trust.Level != lookup.TrustHigh || r.Caveat != "" {
+		t.Errorf("evm: trust %+v caveat %q", r.Trust, r.Caveat)
+	}
+	// Flags every known-bad address but answers for addresses that do not exist: medium, not high.
+	r = g.Lookup(ctx(), lookup.Query{Address: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", Chain: "sol"})
+	if r.Trust.Level != lookup.TrustMedium {
+		t.Errorf("sol: trust %+v", r.Trust)
 	}
 
 	flagged, _ := serve(t, 200, `{"code":1,"message":"ok","result":{"phishing_activities":"1"}}`)
 	g.BaseURL, g.Client = flagged.URL, flagged.Client()
-	if r := g.Lookup(ctx(), lookup.Query{Address: tronUSDT, Chain: "tron"}); r.Caveat != "" {
-		t.Errorf("a flag is meaningful even on a poorly covered chain: %q", r.Caveat)
+	if r := g.Lookup(ctx(), lookup.Query{Address: tronUSDT, Chain: "tron"}); r.Caveat != "" || r.Trust == nil {
+		t.Errorf("a flag is meaningful even on a poorly covered chain, and is still rated: %+v", r)
 	}
 }
 
-func TestEmbeddedCoverageIsValid(t *testing.T) {
-	c := GoPlusCoverage()
-	if c.Measured == "" || len(c.Chains) == 0 {
-		t.Fatalf("goplus_coverage.json is missing or broken: %+v. Run go run ./cmd/coverage", c)
+func TestGoPlusUnbenchmarkedChainIsNotRated(t *testing.T) {
+	srv, _ := serve(t, 200, `{"code":1,"message":"ok","result":{}}`)
+	g := &GoPlus{BaseURL: srv.URL, Client: srv.Client()}
+	if r := g.Lookup(ctx(), lookup.Query{Address: tronUSDT, Chain: "tron"}); r.Trust != nil || r.Caveat != "" {
+		t.Errorf("no benchmark, no rating: %+v", r)
 	}
-	for chain, cc := range c.Chains {
-		if cc.Checked <= 0 || cc.Flagged > cc.Checked {
-			t.Errorf("%s: %+v", chain, cc)
+}
+
+func TestGoPlusQueryClassifiesAnswers(t *testing.T) {
+	for _, tc := range []struct {
+		status  int
+		body    string
+		code    int
+		limited bool
+		failed  bool
+	}{
+		{200, `{"code":1,"result":{}}`, 1, false, false},
+		{200, `{"code":2004,"message":"invalid address"}`, 2004, false, false}, // a refusal is an answer
+		{200, `{"code":4029,"message":"too many requests"}`, 4029, true, false},
+		{429, ``, 0, true, false},
+		{502, `bad gateway`, 0, false, true},
+	} {
+		srv, _ := serve(t, tc.status, tc.body)
+		g := &GoPlus{BaseURL: srv.URL, Client: srv.Client()}
+		a, err := g.Query(ctx(), "tron", "x")
+		if errors.Is(err, ErrRateLimited) != tc.limited || (err != nil && !errors.Is(err, ErrRateLimited)) != tc.failed || a.Code != tc.code {
+			t.Errorf("%d %s: code %d err %v", tc.status, tc.body, a.Code, err)
 		}
+	}
+}
+
+func TestEmbeddedBenchmarkIsValid(t *testing.T) {
+	b := LoadBenchmark()
+	gp := b.Providers["goplus"]
+	if b.Measured == "" || len(gp) == 0 {
+		t.Fatalf("benchmark.json is missing or broken: %+v. Run go run ./cmd/benchmark", b)
+	}
+	for chain, c := range gp {
+		if c.KnownBad.Checked <= 0 || c.KnownBad.Flagged > c.KnownBad.Checked || c.Invalid.Rejected > c.Invalid.Checked {
+			t.Errorf("%s: %+v", chain, c)
+		}
+	}
+}
+
+func TestOFACAndChainabuseRatings(t *testing.T) {
+	o := loaded(t)
+	if r := o.Lookup(ctx(), lookup.Query{Address: tronUSDT}); r.Trust == nil || r.Trust.Level != lookup.TrustOfficial {
+		t.Errorf("ofac: %+v", r.Trust)
+	}
+	srv, _ := serve(t, 200, `{"count":0,"reports":[]}`)
+	c := &Chainabuse{BaseURL: srv.URL, APIKey: "key", Client: srv.Client(), Now: time.Now}
+	if r := c.Lookup(ctx(), lookup.Query{Address: tronUSDT}); r.Trust == nil || r.Trust.Level != lookup.TrustUntested || !strings.Contains(r.Trust.Reasons[0], "10 次") {
+		t.Errorf("chainabuse: %+v", r.Trust)
+	}
+	if r := c.Lookup(ctx(), lookup.Query{Address: tronUSDT}); r.Status != lookup.StatusNoRecord {
+		t.Fatal(r.Status)
+	}
+	// Results that are not answers carry no rating.
+	if r := (&Chainabuse{}).Lookup(ctx(), lookup.Query{Address: tronUSDT}); r.Trust != nil {
+		t.Errorf("not configured but rated: %+v", r.Trust)
 	}
 }
 

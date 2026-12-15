@@ -97,6 +97,19 @@ function renderCard(r) {
     card.append(ul);
   }
 
+  if (r.trust) {
+    const t = el("div", "trust");
+    const head = el("div", "trust-head");
+    head.append(el("span", "trust-title", "可信度"), el("span", `trust-badge trust-${r.trust.level}`, r.trust.label));
+    t.append(head);
+    if (r.trust.reasons && r.trust.reasons.length) {
+      const ul = el("ul", "trust-reasons");
+      for (const reason of r.trust.reasons) ul.append(el("li", null, reason));
+      t.append(ul);
+    }
+    card.append(t);
+  }
+
   const foot = el("footer", "card-foot");
   if (r.link) {
     const a = el("a", "card-link", `到 ${r.name} 查看 ↗`);
@@ -151,6 +164,10 @@ function renderResponse(block, resp, rerun) {
       bar.append(b);
     }
     block.append(bar);
+  }
+
+  if (resp.consensus) {
+    block.append(el("div", `consensus consensus-${resp.consensus.level}`, resp.consensus.message));
   }
 
   const grid = el("div", "cards");

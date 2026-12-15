@@ -132,6 +132,50 @@ func TestResultsWithSomethingToSayComeFirst(t *testing.T) {
 	}
 }
 
+func TestAgree(t *testing.T) {
+	r := func(name string, s Status, caveat string) Result {
+		return Result{Name: name, Status: s, Caveat: caveat}
+	}
+	for _, tc := range []struct {
+		results []Result
+		level   string
+		says    []string
+	}{
+		{[]Result{r("OFAC", StatusFlagged, ""), r("GoPlus", StatusNoRecord, "low"), r("Chainabuse", StatusNotConfigured, "")},
+			ConsensusDisagree, []string{"OFAC 有風險紀錄", "GoPlus 沒有紀錄", "查的範圍不同", "GoPlus 在這條鏈上的覆蓋率"}},
+		{[]Result{r("A", StatusFlagged, ""), r("B", StatusFlagged, ""), r("C", StatusError, "")},
+			ConsensusAllFlagged, []string{"2 個"}},
+		{[]Result{r("A", StatusNoRecord, ""), r("B", StatusNoRecord, "")},
+			ConsensusNoneFlagged, []string{"2 個", "不代表安全"}},
+		{[]Result{r("A", StatusNoRecord, ""), r("B", StatusUnsupported, "")},
+			ConsensusSingle, []string{"只有 A"}},
+		{[]Result{r("A", StatusError, ""), r("B", StatusQuotaExceeded, "")},
+			ConsensusNone, []string{"無法比較"}},
+	} {
+		c := Agree(tc.results)
+		if c.Level != tc.level {
+			t.Errorf("%+v: level %s, want %s", tc.results, c.Level, tc.level)
+		}
+		for _, s := range tc.says {
+			if !strings.Contains(c.Message, s) {
+				t.Errorf("%s: message %q lacks %q", tc.level, c.Message, s)
+			}
+		}
+	}
+}
+
+func TestEveryQueriedLookupHasAConsensus(t *testing.T) {
+	svc := newService(t, &fake{id: "a", status: StatusNoRecord})
+	resp, _ := svc.Lookup(context.Background(), "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t", "")
+	if resp.Consensus == nil || resp.Consensus.Level != ConsensusSingle {
+		t.Fatalf("%+v", resp.Consensus)
+	}
+	resp, _ = svc.Lookup(context.Background(), "hello", "")
+	if resp.Consensus != nil {
+		t.Fatalf("no providers were asked, so there is nothing to compare: %+v", resp.Consensus)
+	}
+}
+
 func TestEVMDefaultsToEthereumAndAcceptsANetwork(t *testing.T) {
 	p := &fake{id: "p", status: StatusNoRecord}
 	svc := newService(t, p)

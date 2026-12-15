@@ -45,12 +45,49 @@ type Result struct {
 	Summary  string `json:"summary"`
 	// Caveat warns that this answer carries little weight, e.g. a "no record" from a provider
 	// measured to cover this chain poorly.
-	Caveat   string    `json:"caveat,omitempty"`
+	Caveat string `json:"caveat,omitempty"`
+	// Trust is how far this source's answers can be relied on, on this chain. Only set on real
+	// answers (flagged or no record).
+	Trust    *Trust    `json:"trust,omitempty"`
 	Findings []Finding `json:"findings,omitempty"`
 	// Link opens the address, or the provider's own tool, on the provider's website.
 	Link      string    `json:"link,omitempty"`
 	CheckedAt time.Time `json:"checked_at"`
 	Cached    bool      `json:"cached"`
+}
+
+// Trust levels. A source is only rated where there is evidence: a benchmark against addresses
+// whose right answers are known, or the source being the authoritative list itself.
+const (
+	TrustHigh     = "high"
+	TrustMedium   = "medium"
+	TrustLow      = "low"
+	TrustOfficial = "official"
+	TrustUntested = "untested"
+)
+
+// Trust rates a source on one chain, with the evidence behind the rating.
+type Trust struct {
+	Level   string   `json:"level"`
+	Label   string   `json:"label"`
+	Reasons []string `json:"reasons,omitempty"`
+}
+
+// Consensus levels.
+const (
+	ConsensusDisagree    = "disagree"
+	ConsensusAllFlagged  = "all_flagged"
+	ConsensusNoneFlagged = "none_flagged"
+	ConsensusSingle      = "single"
+	ConsensusNone        = "none"
+)
+
+// Consensus compares the sources that gave a definite answer (flagged or no record). It does not
+// say which source is right: there is no ground truth for an arbitrary address. It says whether
+// they agree, because a disagreement is where a closer look pays off.
+type Consensus struct {
+	Level   string `json:"level"`
+	Message string `json:"message"`
 }
 
 // Query is a validated address and the chain to look it up on.

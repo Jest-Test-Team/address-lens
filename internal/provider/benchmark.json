@@ -1,0 +1,38 @@
+{
+  "measured": "2026-12-15",
+  "source": "Known bad: up to 30 addresses per chain from the OFAC SDN list published 2026-12-15, spread evenly over the sorted list. Invalid: onchain-qa address gen (TRON) and broken copies of the known-bad addresses, each confirmed invalid by onchain-qa.",
+  "providers": {
+    "goplus": {
+      "evm": {
+        "known_bad": {
+          "checked": 30,
+          "flagged": 30
+        },
+        "invalid": {
+          "checked": 9,
+          "rejected": 0
+        }
+      },
+      "sol": {
+        "known_bad": {
+          "checked": 4,
+          "flagged": 0
+        },
+        "invalid": {
+          "checked": 7,
+          "rejected": 0
+        }
+      },
+      "tron": {
+        "known_bad": {
+          "checked": 29,
+          "flagged": 0
+        },
+        "invalid": {
+          "checked": 12,
+          "rejected": 0
+        }
+      }
+    }
+  }
+}

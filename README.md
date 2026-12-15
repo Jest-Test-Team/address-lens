@@ -27,38 +27,58 @@ Supported chains: TRON, EVM chains (Ethereum, BNB Smart Chain, Polygon, Arbitrum
 Avalanche), Bitcoin and Solana. Chain detection is
 [onchain-qa](https://github.com/Jest-Test-Team/onchain-qa)'s `DetectChain`.
 
-## Measured coverage
+## Rating the sources
 
-A screening service that answers is not necessarily a service that checked. GoPlus accepts TRON
-and Solana addresses and answers every one of them, so its coverage was measured: addresses on
-the OFAC sanctions list are known to be bad, and GoPlus has a "sanctioned" label, so a service
-covering a chain should flag all of them.
+An answer about an arbitrary address can't be graded: nobody knows the right answer. What can be
+measured is **the source**, with inputs whose right answers are known. `cmd/benchmark` does that
+for GoPlus, per chain, with [onchain-qa](https://github.com/Jest-Test-Team/onchain-qa):
 
-| Chain | OFAC-listed addresses checked | Flagged by GoPlus |
-|---|---|---|
-| Ethereum | 30 | **30** (100%) |
-| TRON | 30 | **0** (0%) |
-| Solana | 4 (all on the list) | **0** (0%) |
+- **Known bad**: addresses on the OFAC sanctions list. GoPlus has a "sanctioned" label, so on a
+  chain it covers it should flag every one.
+- **Invalid**: addresses that do not exist. On TRON they come from onchain-qa's generator (bad
+  checksum, wrong prefix, truncated, lowercased, EVM format); on every chain, more are made by
+  breaking known-bad addresses. onchain-qa confirms each is invalid before it is sent. A source
+  should refuse them rather than answer as if they were real.
+
+| Chain | Known bad flagged | Invalid refused | Rating |
+|---|---|---|---|
+| Ethereum | 30 / 30 | 0 / 9 | Medium |
+| TRON | 0 / 29 | 0 / 12 | Low |
+| Solana | 0 / 4 | 0 / 7 | Low |
 
 <sub>Measured 2026-12-15 against the OFAC list of the same day; see
-[`goplus_coverage.json`](internal/provider/goplus_coverage.json).</sub>
+[`benchmark.json`](internal/provider/benchmark.json).</sub>
 
-GoPlus's malicious-address data covers EVM chains, not TRON or Solana. On those chains its "no
-record" carries almost no information, so the GoPlus card says so, with the numbers, whenever it
-answers "no record" there. A flag is still shown as a flag.
+Two findings. GoPlus's data covers EVM chains, not TRON or Solana: there, its "no record" carries
+almost no information, and the card says so. And it refused **none** of the 28 addresses that do
+not exist: an Ethereum "address" with a `g` in it, or one digit too long, gets the same all-zero
+answer as a real, clean address. That is the failure
+[onchain-analytics-qa-kit](https://github.com/estateangela/onchain-analytics-qa-kit) found in a
+KYT tool. Address Lens never sends an invalid address, so its own answers are not affected, but
+the rating reflects it: high needs 90% of known-bad flagged **and** 90% of invalid refused.
 
-The measurement is a command, so it can be repeated as GoPlus's data changes. It uses the same
-OFAC parser, chain detection and GoPlus client as the service, and picks the same addresses from
-the same list every time:
+Every card shows its rating and the evidence: GoPlus from the benchmark, OFAC as **official**
+(it is the list itself), Chainabuse as **untested** (about 10 calls a month is too few to
+benchmark). Rerun as the data changes; the service embeds the file, so committing a new run
+updates every rating:
 
 ```bash
-go run ./cmd/coverage              # writes internal/provider/goplus_coverage.json
+go run ./cmd/benchmark             # writes internal/provider/benchmark.json
 ```
-
-The service embeds that file, so committing a new measurement updates the caveats.
 
 Running it also found a bug: when rate-limited, GoPlus answers HTTP 200 with `code` 4029 rather
 than HTTP 429, which the client had reported as a failure instead of a used-up quota.
+
+## Comparing the sources
+
+Each lookup also says whether the sources that answered agree. When one has a record and another
+has none, a banner says so, notes that the sources check different things (so different results
+are not necessarily a contradiction), and points out a "no record" from a source that covers the
+chain poorly. It never says which source is right.
+
+The cards are ordered by how much they say: a risk record first, then a "no record" from a source
+that covers the chain, then one with a coverage caveat, then failures, and last the sources that
+did not check at all.
 
 ## Design decisions
 
@@ -143,7 +163,7 @@ can wait for.
 
 ```
 cmd/address-lens      main: configuration, wiring, graceful shutdown
-cmd/coverage          measures GoPlus's detection rate per chain against the OFAC list
+cmd/benchmark         rates GoPlus per chain with OFAC-listed and onchain-qa-generated inputs
 internal/lookup       chain detection, concurrent queries, caching; the Status vocabulary
 internal/provider     GoPlus, Chainalysis and Chainabuse clients
 internal/server       HTTP API, rate limiting, security headers, the embedded page (web/)
@@ -180,33 +200,46 @@ Chainalysis 的串接程式碼仍然保留：設定 `CHAINALYSIS_API_KEY` 就會
 支援的鏈：TRON、EVM 鏈（以太坊、BNB Smart Chain、Polygon、Arbitrum、Base、Optimism、Avalanche）、
 比特幣和 Solana。鏈種判斷使用 [onchain-qa](https://github.com/Jest-Test-Team/onchain-qa) 的 `DetectChain`。
 
-### 實測覆蓋率
+### 來源可信度
 
-服務有回答，不代表它真的查過。GoPlus 接受 TRON 和 Solana 地址，而且每一個都會回答，所以我實測了它的覆蓋率：
-OFAC 制裁名單上的地址確定有問題，GoPlus 也有「制裁名單」這個標籤，有涵蓋該鏈的服務應該全部標記出來。
+使用者隨便貼一個地址，沒有人知道正確答案，所以單次查詢的結果沒辦法評分。能評的是**來源本身**：用已知答案的輸入去測它。
+`cmd/benchmark` 用 [onchain-qa](https://github.com/Jest-Test-Team/onchain-qa) 對 GoPlus 做這件事，每條鏈分開測：
 
-| 鏈 | 抽查的 OFAC 制裁地址 | GoPlus 標記的數量 |
-|---|---|---|
-| 以太坊 | 30 | **30**（100%） |
-| TRON | 30 | **0**（0%） |
-| Solana | 4（名單上全部） | **0**（0%） |
+- **已知有問題的地址**：OFAC 制裁名單上的地址。GoPlus 有「制裁名單」標籤，有涵蓋的鏈就應該全部標記。
+- **不存在的地址**：TRON 的部分直接來自 onchain-qa 的產生器（檢查碼錯誤、前綴錯誤、截斷、轉小寫、EVM 格式）；
+  每條鏈也會把制裁地址改壞來產生更多測試輸入。每一個都先經過 onchain-qa 確認無效才送出。來源應該拒絕它們，而不是當成真的地址回答。
 
-<sub>2026-12-15 測量，使用同一天的 OFAC 名單；數據在 [`goplus_coverage.json`](internal/provider/goplus_coverage.json)。</sub>
+| 鏈 | 已知有問題的地址：抓到 | 不存在的地址：拒絕 | 可信度 |
+|---|---|---|---|
+| 以太坊 | 30 / 30 | 0 / 9 | 中 |
+| TRON | 0 / 29 | 0 / 12 | 低 |
+| Solana | 0 / 4 | 0 / 7 | 低 |
 
-GoPlus 的惡意地址資料涵蓋 EVM 鏈，不涵蓋 TRON 和 Solana。在這兩條鏈上，它的「沒有紀錄」幾乎沒有參考價值，
-所以只要 GoPlus 在這些鏈上回答「沒有紀錄」，卡片就會附上這段實測數據提醒使用者。如果它有標記，仍然照常顯示。
+<sub>2026-12-15 測量，使用同一天的 OFAC 名單；數據在 [`benchmark.json`](internal/provider/benchmark.json)。</sub>
 
-這個測量是一個指令，GoPlus 的資料更新後可以重跑。它使用和服務完全相同的 OFAC 解析、鏈種判斷和 GoPlus 串接，
-每次都從同一份名單挑同樣的地址：
+兩個發現：GoPlus 的資料涵蓋 EVM 鏈，不涵蓋 TRON 和 Solana，在這兩條鏈上它的「沒有紀錄」幾乎沒有參考價值，卡片會直接說明。
+另外，28 個不存在的地址它**一個都沒有拒絕**：含有 `g` 的以太坊「地址」、多一位數的地址，都得到和真實乾淨地址一樣的全 0 結果。
+這正是 [onchain-analytics-qa-kit](https://github.com/estateangela/onchain-analytics-qa-kit) 在 KYT 工具上發現的問題。
+Address Lens 不會送出無效地址，所以本站的查詢結果不受影響，但可信度評等會反映這件事：「高」需要已知有問題的地址抓到 90% 以上，
+**而且**不存在的地址拒絕 90% 以上。
+
+每張卡片都會顯示可信度和根據：GoPlus 依基準測試評等；OFAC 是「官方資料」（它就是名單本身）；Chainabuse 是「未測」
+（一個月約 10 次額度不足以做基準測試）。資料更新後可以重跑，服務會內嵌結果檔，commit 新的結果，所有評等就會跟著更新：
 
 ```bash
-go run ./cmd/coverage              # 寫入 internal/provider/goplus_coverage.json
+go run ./cmd/benchmark             # 寫入 internal/provider/benchmark.json
 ```
 
-服務會內嵌這個檔案，commit 新的測量結果，卡片上的提醒就會跟著更新。
-
-跑這個測量時還順便抓到一個 bug：GoPlus 被限流時回傳的是 HTTP 200 加上 `code` 4029，而不是 HTTP 429，
+跑測試時還順便抓到一個 bug：GoPlus 被限流時回傳的是 HTTP 200 加上 `code` 4029，而不是 HTTP 429，
 原本的程式把它當成「查詢失敗」，而不是「額度用完」。
+
+### 來源一致性與排序
+
+每次查詢都會比較有回答的來源是否一致。一家有紀錄、另一家沒有時，會顯示提醒，並說明各來源查的範圍不同，結果不同不一定互相矛盾；
+如果「沒有紀錄」的來源在這條鏈上覆蓋率很低，也會一併指出。它不會判斷哪一家才是對的。
+
+卡片依「提供多少資訊」排序：有風險紀錄的在最前面，接著是可信來源的「沒有紀錄」，再來是附有覆蓋率警告的「沒有紀錄」，
+然後是查詢失敗，最後是根本沒有查的來源。
 
 ### 設計決策
 

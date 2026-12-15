@@ -39,8 +39,10 @@ type Response struct {
 	// Networks lists the EVM networks the user can switch to; only set for EVM addresses.
 	Networks []Network `json:"networks,omitempty"`
 	// Message explains why no provider was queried; empty when they were.
-	Message string   `json:"message,omitempty"`
-	Results []Result `json:"results"`
+	Message string `json:"message,omitempty"`
+	// Consensus says whether the sources that answered agree. Set whenever providers were queried.
+	Consensus *Consensus `json:"consensus,omitempty"`
+	Results   []Result   `json:"results"`
 }
 
 // Service runs lookups.
@@ -100,7 +102,41 @@ func (s *Service) Lookup(ctx context.Context, input, network string) (Response, 
 	}
 	resp.Chain, resp.Network = q.Chain, q.Network
 	resp.Results = s.ask(ctx, q)
+	resp.Consensus = Agree(resp.Results)
 	return resp, nil
+}
+
+// Agree compares the definite answers in results.
+func Agree(results []Result) *Consensus {
+	var flagged, none, weak []string
+	for _, r := range results {
+		switch r.Status {
+		case StatusFlagged:
+			flagged = append(flagged, r.Name)
+		case StatusNoRecord:
+			none = append(none, r.Name)
+			if r.Caveat != "" {
+				weak = append(weak, r.Name)
+			}
+		}
+	}
+	join := func(names []string) string { return strings.Join(names, "、") }
+	switch answered := len(flagged) + len(none); {
+	case answered == 0:
+		return &Consensus{Level: ConsensusNone, Message: "沒有任何來源給出結果，無法比較。"}
+	case answered == 1:
+		return &Consensus{Level: ConsensusSingle, Message: "只有 " + join(append(flagged, none...)) + " 給出結果，沒有其他來源可以比對。"}
+	case len(flagged) > 0 && len(none) > 0:
+		msg := fmt.Sprintf("來源的結果不一致：%s 有風險紀錄，%s 沒有紀錄。各來源查的範圍不同（見卡片上的「查什麼」），結果不同不一定互相矛盾，但值得到各來源的網站深入查證。", join(flagged), join(none))
+		if len(weak) > 0 {
+			msg += join(weak) + " 在這條鏈上的覆蓋率實測很低，它的「沒有紀錄」參考價值有限。"
+		}
+		return &Consensus{Level: ConsensusDisagree, Message: msg}
+	case len(none) == 0:
+		return &Consensus{Level: ConsensusAllFlagged, Message: fmt.Sprintf("%d 個有回答的來源都有風險紀錄。", answered)}
+	default:
+		return &Consensus{Level: ConsensusNoneFlagged, Message: fmt.Sprintf("%d 個有回答的來源都沒有紀錄。這不代表安全，只代表這些來源都沒有它的資料。", answered)}
+	}
 }
 
 // ask queries every provider concurrently and returns the answers ordered by Rank.

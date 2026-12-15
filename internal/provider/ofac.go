@@ -42,6 +42,8 @@ type OFAC struct {
 
 // SanctionedParty is the list entry an address belongs to.
 type SanctionedParty struct {
+	// Address is the address as the list spells it.
+	Address  string
 	UID      string
 	Name     string
 	Type     string
@@ -173,7 +175,7 @@ func ParseSDN(r io.Reader) (map[string][]SanctionedParty, string, error) {
 				}
 				key := normalize(addr)
 				index[key] = append(index[key], SanctionedParty{
-					UID: e.UID, Name: name, Type: e.Type, Programs: e.Programs, Currency: currency,
+					Address: addr, UID: e.UID, Name: name, Type: e.Type, Programs: e.Programs, Currency: currency,
 				})
 			}
 		}
@@ -215,12 +217,17 @@ func (o *OFAC) Lookup(_ context.Context, q lookup.Query) lookup.Result {
 	if published != "" {
 		dated = "（名單日期 " + published + "）"
 	}
+	trust := &lookup.Trust{Level: lookup.TrustOfficial, Label: "官方資料", Reasons: []string{
+		"比對的就是美國財政部發布的制裁名單本身，不是第三方整理的版本",
+		"只涵蓋美國的制裁",
+	}}
 	parties := index[normalize(q.Address)]
 	if len(parties) == 0 {
 		return lookup.Result{
 			Status:  lookup.StatusNoRecord,
 			Summary: "不在 OFAC 制裁名單上" + dated + "。這只代表沒有被美國制裁，不代表沒有詐騙或其他風險。",
 			Link:    link,
+			Trust:   trust,
 		}
 	}
 	findings := make([]lookup.Finding, 0, len(parties))
@@ -233,5 +240,6 @@ func (o *OFAC) Lookup(_ context.Context, q lookup.Query) lookup.Result {
 		Summary:  "這個地址在 OFAC 制裁名單上" + dated + "。與它往來可能違反美國制裁規定。",
 		Findings: findings,
 		Link:     "https://sanctionssearch.ofac.treas.gov/Details.aspx?id=" + parties[0].UID,
+		Trust:    trust,
 	}
 }
