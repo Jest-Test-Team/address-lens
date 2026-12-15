@@ -1,0 +1,17 @@
+# Render Blueprint: https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: address-lens
+    runtime: docker
+    plan: free
+    healthCheckPath: /healthz
+    autoDeploy: false # deployed by the deploy workflow after CI passes
+    envVars:
+      - key: CLIENT_IP_HEADER
+        value: X-Forwarded-For
+      - key: LOOKUPS_PER_MINUTE
+        value: "10"
+      - key: CHAINALYSIS_API_KEY
+        sync: false
+      - key: CHAINABUSE_API_KEY
+        sync: false

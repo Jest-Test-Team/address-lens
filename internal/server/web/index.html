@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Address Lens · 錢包地址查詢</title>
+  <meta name="description" content="貼上錢包地址，自動判斷是哪條鏈，同時查詢 GoPlus、Chainalysis、Chainabuse 三家防詐與資安工具。">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="/">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
+      Address Lens
+    </a>
+    <a class="top-link" href="https://github.com/Jest-Test-Team/address-lens" rel="noopener noreferrer">GitHub</a>
+  </header>
+
+  <main id="thread" class="thread" aria-live="polite">
+    <section id="welcome" class="welcome">
+      <h1>這個地址可以信任嗎？</h1>
+      <p class="lead">貼上一個錢包地址。我們會先判斷它是哪條鏈的地址，再同時問三家防詐與資安工具，把它們的回答並排給你看。</p>
+      <ul class="sources">
+        <li><strong>GoPlus Security</strong><span>惡意地址標籤</span></li>
+        <li><strong>Chainalysis</strong><span>制裁名單</span></li>
+        <li><strong>Chainabuse</strong><span>社群詐騙回報</span></li>
+      </ul>
+      <p class="examples-title">試試看</p>
+      <div class="examples">
+        <button type="button" data-address="TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t"><span>TRON 上的 USDT 合約</span><code>TR7NHq…gjLj6t</code></button>
+        <button type="button" data-address="0x16Af29b7eFbf019ef30aae9023A5140c012374A5"><span>被標記過風險的以太坊地址</span><code>0x16Af…2374A5</code></button>
+        <button type="button" data-address="1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa"><span>比特幣創世區塊地址</span><code>1A1zP1…DivfNa</code></button>
+        <button type="button" data-address="TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6u"><span>打錯一個字的地址</span><code>TR7NHq…gjLj6u</code></button>
+      </div>
+    </section>
+  </main>
+
+  <footer class="composer">
+    <form id="form" class="input-row" autocomplete="off">
+      <label for="address" class="visually-hidden">錢包地址</label>
+      <input id="address" name="address" type="text" maxlength="200" spellcheck="false" autocapitalize="off" autocorrect="off"
+             placeholder="貼上錢包地址：TRON、以太坊等 EVM 鏈、比特幣、Solana">
+      <button id="send" type="submit" aria-label="查詢">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+      </button>
+    </form>
+    <p class="disclaimer">查詢的地址會送到上面三家服務。結果僅供參考；「沒有紀錄」不代表安全。</p>
+  </footer>
+</body>
+</html>
