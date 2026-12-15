@@ -21,10 +21,13 @@ import (
 type GoPlus struct {
 	BaseURL string
 	Client  *http.Client
+	// Coverage is the measured detection rate per chain. On a chain where it is low, a "no record"
+	// answer carries a caveat saying so.
+	Coverage Coverage
 }
 
 func NewGoPlus(client *http.Client) *GoPlus {
-	return &GoPlus{BaseURL: "https://api.gopluslabs.io", Client: client}
+	return &GoPlus{BaseURL: "https://api.gopluslabs.io", Client: client, Coverage: GoPlusCoverage()}
 }
 
 func (g *GoPlus) Info() lookup.Info {
@@ -71,6 +74,9 @@ var goplusRisks = []struct{ field, label string }{
 	{"blacklist_doubt", "疑似惡意"},
 }
 
+// goplusRateLimited is the response code GoPlus returns, with HTTP 200, when calls come too fast.
+const goplusRateLimited = 4029
+
 func (g *GoPlus) Lookup(ctx context.Context, q lookup.Query) lookup.Result {
 	key := q.Chain
 	if q.Chain == onchainqa.ChainEVM {
@@ -93,7 +99,8 @@ func (g *GoPlus) Lookup(ctx context.Context, q lookup.Query) lookup.Result {
 	}
 	status, err := do(g.Client, req, &body)
 	switch {
-	case status == http.StatusTooManyRequests:
+	// GoPlus reports its rate limit as HTTP 200 with code 4029 ("too many requests").
+	case status == http.StatusTooManyRequests || (err == nil && body.Code == goplusRateLimited):
 		return lookup.Result{Status: lookup.StatusQuotaExceeded, Summary: "GoPlus 的查詢次數暫時用完了，請稍後再試"}
 	case err != nil:
 		return failed(err)
@@ -125,6 +132,10 @@ func (g *GoPlus) Lookup(ctx context.Context, q lookup.Query) lookup.Result {
 	} else {
 		res.Status = lookup.StatusNoRecord
 		res.Summary = "GoPlus 沒有這個地址的惡意紀錄。這不代表地址安全，只代表它不在 GoPlus 的資料裡。"
+		if c, ok := g.Coverage.Chains[q.Chain]; ok && c.Low() {
+			res.Caveat = fmt.Sprintf("實測：OFAC 制裁名單上的 %s 地址抽查 %d 個，GoPlus 只標記了 %d 個（%s 測量）。在這條鏈上，它的「沒有紀錄」參考價值很低。",
+				lookup.ChainNames[q.Chain], c.Checked, c.Flagged, g.Coverage.Measured)
+		}
 	}
 	res.Summary = strings.TrimSpace(res.Summary)
 	return res

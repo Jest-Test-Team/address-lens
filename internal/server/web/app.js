@@ -84,6 +84,7 @@ function renderCard(r) {
 
   card.append(el("p", "card-checks", `查什麼：${r.checks}`));
   card.append(el("p", "card-summary", r.summary));
+  if (r.caveat) card.append(el("p", "card-caveat", r.caveat));
 
   if (r.findings && r.findings.length) {
     const ul = el("ul", "findings");

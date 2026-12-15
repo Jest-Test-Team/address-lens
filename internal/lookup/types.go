@@ -38,11 +38,14 @@ type Finding struct {
 
 // Result is one provider's answer.
 type Result struct {
-	Provider string    `json:"provider"`
-	Name     string    `json:"name"`
-	Checks   string    `json:"checks"`
-	Status   Status    `json:"status"`
-	Summary  string    `json:"summary"`
+	Provider string `json:"provider"`
+	Name     string `json:"name"`
+	Checks   string `json:"checks"`
+	Status   Status `json:"status"`
+	Summary  string `json:"summary"`
+	// Caveat warns that this answer carries little weight, e.g. a "no record" from a provider
+	// measured to cover this chain poorly.
+	Caveat   string    `json:"caveat,omitempty"`
 	Findings []Finding `json:"findings,omitempty"`
 	// Link opens the address, or the provider's own tool, on the provider's website.
 	Link      string    `json:"link,omitempty"`

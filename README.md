@@ -27,6 +27,39 @@ Supported chains: TRON, EVM chains (Ethereum, BNB Smart Chain, Polygon, Arbitrum
 Avalanche), Bitcoin and Solana. Chain detection is
 [onchain-qa](https://github.com/Jest-Test-Team/onchain-qa)'s `DetectChain`.
 
+## Measured coverage
+
+A screening service that answers is not necessarily a service that checked. GoPlus accepts TRON
+and Solana addresses and answers every one of them, so its coverage was measured: addresses on
+the OFAC sanctions list are known to be bad, and GoPlus has a "sanctioned" label, so a service
+covering a chain should flag all of them.
+
+| Chain | OFAC-listed addresses checked | Flagged by GoPlus |
+|---|---|---|
+| Ethereum | 30 | **30** (100%) |
+| TRON | 30 | **0** (0%) |
+| Solana | 4 (all on the list) | **0** (0%) |
+
+<sub>Measured 2026-12-15 against the OFAC list of the same day; see
+[`goplus_coverage.json`](internal/provider/goplus_coverage.json).</sub>
+
+GoPlus's malicious-address data covers EVM chains, not TRON or Solana. On those chains its "no
+record" carries almost no information, so the GoPlus card says so, with the numbers, whenever it
+answers "no record" there. A flag is still shown as a flag.
+
+The measurement is a command, so it can be repeated as GoPlus's data changes. It uses the same
+OFAC parser, chain detection and GoPlus client as the service, and picks the same addresses from
+the same list every time:
+
+```bash
+go run ./cmd/coverage              # writes internal/provider/goplus_coverage.json
+```
+
+The service embeds that file, so committing a new measurement updates the caveats.
+
+Running it also found a bug: when rate-limited, GoPlus answers HTTP 200 with `code` 4029 rather
+than HTTP 429, which the client had reported as a failure instead of a used-up quota.
+
 ## Design decisions
 
 This is a lookup tool built by a QA engineer, so most of the work went into **not misleading the
@@ -110,6 +143,7 @@ can wait for.
 
 ```
 cmd/address-lens      main: configuration, wiring, graceful shutdown
+cmd/coverage          measures GoPlus's detection rate per chain against the OFAC list
 internal/lookup       chain detection, concurrent queries, caching; the Status vocabulary
 internal/provider     GoPlus, Chainalysis and Chainabuse clients
 internal/server       HTTP API, rate limiting, security headers, the embedded page (web/)
@@ -145,6 +179,34 @@ Chainalysis 的串接程式碼仍然保留：設定 `CHAINALYSIS_API_KEY` 就會
 
 支援的鏈：TRON、EVM 鏈（以太坊、BNB Smart Chain、Polygon、Arbitrum、Base、Optimism、Avalanche）、
 比特幣和 Solana。鏈種判斷使用 [onchain-qa](https://github.com/Jest-Test-Team/onchain-qa) 的 `DetectChain`。
+
+### 實測覆蓋率
+
+服務有回答，不代表它真的查過。GoPlus 接受 TRON 和 Solana 地址，而且每一個都會回答，所以我實測了它的覆蓋率：
+OFAC 制裁名單上的地址確定有問題，GoPlus 也有「制裁名單」這個標籤，有涵蓋該鏈的服務應該全部標記出來。
+
+| 鏈 | 抽查的 OFAC 制裁地址 | GoPlus 標記的數量 |
+|---|---|---|
+| 以太坊 | 30 | **30**（100%） |
+| TRON | 30 | **0**（0%） |
+| Solana | 4（名單上全部） | **0**（0%） |
+
+<sub>2026-12-15 測量，使用同一天的 OFAC 名單；數據在 [`goplus_coverage.json`](internal/provider/goplus_coverage.json)。</sub>
+
+GoPlus 的惡意地址資料涵蓋 EVM 鏈，不涵蓋 TRON 和 Solana。在這兩條鏈上，它的「沒有紀錄」幾乎沒有參考價值，
+所以只要 GoPlus 在這些鏈上回答「沒有紀錄」，卡片就會附上這段實測數據提醒使用者。如果它有標記，仍然照常顯示。
+
+這個測量是一個指令，GoPlus 的資料更新後可以重跑。它使用和服務完全相同的 OFAC 解析、鏈種判斷和 GoPlus 串接，
+每次都從同一份名單挑同樣的地址：
+
+```bash
+go run ./cmd/coverage              # 寫入 internal/provider/goplus_coverage.json
+```
+
+服務會內嵌這個檔案，commit 新的測量結果，卡片上的提醒就會跟著更新。
+
+跑這個測量時還順便抓到一個 bug：GoPlus 被限流時回傳的是 HTTP 200 加上 `code` 4029，而不是 HTTP 429，
+原本的程式把它當成「查詢失敗」，而不是「額度用完」。
 
 ### 設計決策
 

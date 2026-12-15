@@ -69,6 +69,44 @@ func TestGoPlusNoRecordIsNotSafe(t *testing.T) {
 	}
 }
 
+func TestGoPlusNoRecordOnAPoorlyCoveredChainCarriesACaveat(t *testing.T) {
+	cov := Coverage{Measured: "2026-12-15", Chains: map[string]ChainCoverage{
+		"tron": {Checked: 30, Flagged: 0},
+		"evm":  {Checked: 30, Flagged: 30},
+	}}
+	srv, _ := serve(t, 200, `{"code":1,"message":"ok","result":{"phishing_activities":"0"}}`)
+	g := &GoPlus{BaseURL: srv.URL, Client: srv.Client(), Coverage: cov}
+
+	r := g.Lookup(ctx(), lookup.Query{Address: tronUSDT, Chain: "tron"})
+	for _, want := range []string{"TRON", "30 個", "0 個", "2026-12-15", "參考價值很低"} {
+		if !strings.Contains(r.Caveat, want) {
+			t.Errorf("caveat %q lacks %q", r.Caveat, want)
+		}
+	}
+	r = g.Lookup(ctx(), lookup.Query{Address: "0xdAC17F958D2ee523a2206206994597C13D831ec7", Chain: "evm", Network: "ethereum"})
+	if r.Caveat != "" {
+		t.Errorf("well-covered chain got a caveat: %q", r.Caveat)
+	}
+
+	flagged, _ := serve(t, 200, `{"code":1,"message":"ok","result":{"phishing_activities":"1"}}`)
+	g.BaseURL, g.Client = flagged.URL, flagged.Client()
+	if r := g.Lookup(ctx(), lookup.Query{Address: tronUSDT, Chain: "tron"}); r.Caveat != "" {
+		t.Errorf("a flag is meaningful even on a poorly covered chain: %q", r.Caveat)
+	}
+}
+
+func TestEmbeddedCoverageIsValid(t *testing.T) {
+	c := GoPlusCoverage()
+	if c.Measured == "" || len(c.Chains) == 0 {
+		t.Fatalf("goplus_coverage.json is missing or broken: %+v. Run go run ./cmd/coverage", c)
+	}
+	for chain, cc := range c.Chains {
+		if cc.Checked <= 0 || cc.Flagged > cc.Checked {
+			t.Errorf("%s: %+v", chain, cc)
+		}
+	}
+}
+
 func TestGoPlusDoesNotSupportBitcoin(t *testing.T) {
 	srv, last := serve(t, 200, `{}`)
 	g := &GoPlus{BaseURL: srv.URL, Client: srv.Client()}
@@ -86,6 +124,8 @@ func TestGoPlusErrors(t *testing.T) {
 	}{
 		{200, `{"code":2004,"message":"bad address"}`, lookup.StatusError},
 		{429, ``, lookup.StatusQuotaExceeded},
+		// What GoPlus actually sends when rate-limited: HTTP 200, code 4029.
+		{200, `{"code":4029,"message":"too many requests"}`, lookup.StatusQuotaExceeded},
 		{500, `oops`, lookup.StatusError},
 		{200, `not json`, lookup.StatusError},
 	} {

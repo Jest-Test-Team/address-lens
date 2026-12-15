@@ -157,6 +157,10 @@ code, .you, .chain-pill { font-family: ui-monospace, "SF Mono", Menlo, Consolas,
 .card-hint { margin: -6px 0 0; text-align: right; color: var(--text-3); font-size: 12px; }
 .card-checks { margin: 0; color: var(--text-3); font-size: 12.5px; line-height: 1.5; }
 .card-summary { margin: 0; font-size: 14px; }
+.card-caveat {
+  margin: 0; padding: 8px 10px; border-radius: 8px;
+  background: var(--warn-bg); color: var(--warn); font-size: 13px; line-height: 1.5;
+}
 
 .findings { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .findings li {
