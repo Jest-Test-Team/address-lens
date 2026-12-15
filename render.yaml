@@ -11,7 +11,5 @@ services:
         value: X-Forwarded-For
       - key: LOOKUPS_PER_MINUTE
         value: "10"
-      - key: CHAINALYSIS_API_KEY
-        sync: false
       - key: CHAINABUSE_API_KEY
         sync: false

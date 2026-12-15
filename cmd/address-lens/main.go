@@ -3,8 +3,9 @@
 // Environment:
 //
 //	PORT                  port to listen on (default 8080)
-//	CHAINALYSIS_API_KEY   free sanctions API key; without it that card says "not configured"
 //	CHAINABUSE_API_KEY    Chainabuse API key; without it that card links to the website instead
+//	CHAINALYSIS_API_KEY   optional: adds a Chainalysis sanctions card
+//	OFAC_LIST_URL         optional: where to download the OFAC SDN list (default: the Treasury)
 //	CLIENT_IP_HEADER      header the hosting edge sets to the client address (Render: X-Forwarded-For)
 //	LOOKUPS_PER_MINUTE    lookups one client may run per minute (default 10)
 package main
@@ -55,10 +56,18 @@ func run(log *slog.Logger) error {
 	defer qa.Close(context.Background()) //nolint:errcheck
 
 	client := provider.NewHTTPClient()
+	ofac := provider.NewOFAC(&http.Client{Timeout: 3 * time.Minute}, log)
+	if u := os.Getenv("OFAC_LIST_URL"); u != "" {
+		ofac.URL = u
+	}
+	ofac.Start(ctx)
 	providers := []lookup.Provider{
 		provider.NewGoPlus(client),
-		provider.NewChainalysis(os.Getenv("CHAINALYSIS_API_KEY"), client),
+		ofac,
 		provider.NewChainabuse(os.Getenv("CHAINABUSE_API_KEY"), client),
+	}
+	if key := os.Getenv("CHAINALYSIS_API_KEY"); key != "" {
+		providers = append(providers, provider.NewChainalysis(key, client))
 	}
 	for _, p := range providers {
 		log.Info("provider", "id", p.Info().ID)

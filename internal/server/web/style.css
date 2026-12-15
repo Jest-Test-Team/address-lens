@@ -140,7 +140,7 @@ code, .you, .chain-pill { font-family: ui-monospace, "SF Mono", Menlo, Consolas,
 .chip-active { color: var(--text); background: var(--surface); border-color: var(--text-3); cursor: default; }
 
 /* Provider cards */
-.cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-top: 16px; }
 .card {
   display: flex; flex-direction: column; gap: 8px;
   padding: 16px; border-radius: var(--radius);
@@ -160,11 +160,11 @@ code, .you, .chain-pill { font-family: ui-monospace, "SF Mono", Menlo, Consolas,
 
 .findings { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .findings li {
-  display: flex; justify-content: space-between; gap: 10px;
-  padding: 6px 10px; border-radius: 8px; background: var(--danger-bg); font-size: 13px;
+  display: flex; flex-direction: column; gap: 2px;
+  padding: 7px 10px; border-radius: 8px; background: var(--danger-bg); font-size: 13px; line-height: 1.45;
 }
 .finding-label { color: var(--danger); font-weight: 600; }
-.finding-detail { color: var(--text-2); text-align: right; overflow-wrap: anywhere; }
+.finding-detail { color: var(--text-2); font-size: 12.5px; overflow-wrap: anywhere; }
 
 .card-foot {
   margin-top: auto; padding-top: 8px; border-top: 1px solid var(--border);

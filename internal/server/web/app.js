@@ -63,7 +63,7 @@ async function lookup(address, network) {
 function renderLoading(block) {
   block.replaceChildren();
   const box = el("div", "loading");
-  box.append(el("span", "dot"), el("span", "dot"), el("span", "dot"), el("span", "loading-text", "正在判斷鏈種並查詢三家服務…"));
+  box.append(el("span", "dot"), el("span", "dot"), el("span", "dot"), el("span", "loading-text", "正在判斷鏈種並查詢三個資料來源…"));
   block.append(box);
 }
 
