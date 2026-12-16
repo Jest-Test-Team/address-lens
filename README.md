@@ -27,6 +27,45 @@ Supported chains: TRON, EVM chains (Ethereum, BNB Smart Chain, Polygon, Arbitrum
 Avalanche), Bitcoin and Solana. Chain detection is
 [onchain-qa](https://github.com/Jest-Test-Team/onchain-qa)'s `DetectChain`.
 
+## Architecture
+
+The browser only talks to the Go server. The server holds the API key, validates the address,
+queries the sources and rates their answers; the page just draws the cards.
+
+```mermaid
+flowchart LR
+    user(["Browser<br/>plain HTML / JS"])
+
+    subgraph server["Go server · one Docker container on Render"]
+        direction TB
+        api["POST /api/lookup<br/>rate limit per IP · 4 KB body limit"]
+        qa["onchain-qa (WASM)<br/>detect chain · validate address"]
+        cache[("Cache<br/>answers only, not failures")]
+        fan{{"Query every source at once<br/>each with its own timeout"}}
+        rate["Rate and sort<br/>trust from benchmark.json<br/>do the sources agree?"]
+        list[("OFAC SDN list<br/>in memory")]
+    end
+
+    goplus["GoPlus API"]
+    abuse["Chainabuse API<br/>key stays on the server"]
+    treasury["U.S. Treasury<br/>SDN.XML"]
+
+    user -->|address| api --> qa
+    qa -->|invalid: explain, query nothing| api
+    qa -->|valid| cache --> fan
+    fan --> goplus
+    fan --> abuse
+    fan -->|matched locally| list
+    treasury -. "downloaded every 12 h" .-> list
+    goplus & abuse & list --> rate
+    rate -->|cards with something to say first| user
+
+    bench["cmd/benchmark<br/>run by hand"] -. "known-bad and invalid addresses" .-> goplus
+    bench -. "writes benchmark.json,<br/>embedded at build" .-> rate
+```
+
+The looked-up address goes to GoPlus and Chainabuse, never to the Treasury, and it is not logged.
+
 ## Rating the sources
 
 An answer about an arbitrary address can't be graded: nobody knows the right answer. What can be
@@ -199,6 +238,44 @@ Chainalysis 的串接程式碼仍然保留：設定 `CHAINALYSIS_API_KEY` 就會
 
 支援的鏈：TRON、EVM 鏈（以太坊、BNB Smart Chain、Polygon、Arbitrum、Base、Optimism、Avalanche）、
 比特幣和 Solana。鏈種判斷使用 [onchain-qa](https://github.com/Jest-Test-Team/onchain-qa) 的 `DetectChain`。
+
+### 架構
+
+瀏覽器只跟 Go 後端溝通。API key、地址驗證、查詢各來源、評分都在後端，前端只負責把結果畫成卡片。
+
+```mermaid
+flowchart LR
+    user(["瀏覽器<br/>純 HTML / JS"])
+
+    subgraph server["Go 後端 · Render 上的一個 Docker 容器"]
+        direction TB
+        api["POST /api/lookup<br/>每個 IP 限流 · 請求上限 4 KB"]
+        qa["onchain-qa（WASM）<br/>判斷鏈種 · 驗證地址"]
+        cache[("快取<br/>只存成功的答案")]
+        fan{{"同時查詢所有來源<br/>各自有逾時"}}
+        rate["評分與排序<br/>可信度來自 benchmark.json<br/>來源是否一致"]
+        list[("OFAC 制裁名單<br/>存在記憶體")]
+    end
+
+    goplus["GoPlus API"]
+    abuse["Chainabuse API<br/>key 只在後端"]
+    treasury["美國財政部<br/>SDN.XML"]
+
+    user -->|地址| api --> qa
+    qa -->|格式錯誤：說明原因，不送出查詢| api
+    qa -->|格式正確| cache --> fan
+    fan --> goplus
+    fan --> abuse
+    fan -->|在本機比對| list
+    treasury -. "每 12 小時下載" .-> list
+    goplus & abuse & list --> rate
+    rate -->|有結果的卡片排前面| user
+
+    bench["cmd/benchmark<br/>手動執行"] -. "已知風險與不存在的地址" .-> goplus
+    bench -. "產生 benchmark.json，<br/>編譯時嵌入" .-> rate
+```
+
+查詢的地址會送到 GoPlus 和 Chainabuse，不會送到財政部，也不會寫進 log。
 
 ### 來源可信度
 
