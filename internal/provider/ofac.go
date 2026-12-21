@@ -30,8 +30,12 @@ type OFAC struct {
 	URL     string
 	Client  *http.Client
 	Refresh time.Duration
-	Log     *slog.Logger
-	Now     func() time.Time
+	// After a failed download, the next try comes after RetryMin, doubling up to RetryMax, rather
+	// than at the next Refresh: before the first load, every lookup's OFAC card is an error.
+	RetryMin time.Duration
+	RetryMax time.Duration
+	Log      *slog.Logger
+	Now      func() time.Time
 
 	mu        sync.RWMutex
 	index     map[string][]SanctionedParty
@@ -52,7 +56,10 @@ type SanctionedParty struct {
 }
 
 func NewOFAC(client *http.Client, log *slog.Logger) *OFAC {
-	return &OFAC{URL: OFACListURL, Client: client, Refresh: 12 * time.Hour, Log: log, Now: time.Now}
+	return &OFAC{
+		URL: OFACListURL, Client: client, Log: log, Now: time.Now,
+		Refresh: 12 * time.Hour, RetryMin: 30 * time.Second, RetryMax: 30 * time.Minute,
+	}
 }
 
 func (o *OFAC) Info() lookup.Info {
@@ -64,21 +71,40 @@ func (o *OFAC) Info() lookup.Info {
 	}
 }
 
-// Start loads the list now and then every Refresh, until ctx ends. A failed refresh keeps the
-// list already loaded.
+// Start loads the list now and then every Refresh, until ctx ends. A failed download is retried
+// with backoff (see wait); a failed refresh keeps the list already loaded meanwhile.
 func (o *OFAC) Start(ctx context.Context) {
 	go func() {
+		failures := 0
 		for {
-			if err := o.Load(ctx); err != nil && ctx.Err() == nil {
-				o.Log.Error("ofac list", "err", err)
+			if err := o.Load(ctx); err != nil {
+				if ctx.Err() != nil {
+					return
+				}
+				failures++
+				o.Log.Error("ofac list", "err", err, "failures", failures, "retry_in", o.wait(failures).String())
+			} else {
+				failures = 0
 			}
 			select {
 			case <-ctx.Done():
 				return
-			case <-time.After(o.Refresh):
+			case <-time.After(o.wait(failures)):
 			}
 		}
 	}()
+}
+
+// wait is how long to wait before the next download, given how many in a row have failed.
+func (o *OFAC) wait(failures int) time.Duration {
+	if failures == 0 {
+		return o.Refresh
+	}
+	d := o.RetryMin
+	for i := 1; i < failures && d < o.RetryMax; i++ {
+		d *= 2
+	}
+	return min(d, o.RetryMax)
 }
 
 // Load downloads and indexes the list.

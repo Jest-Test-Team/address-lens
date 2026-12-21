@@ -136,3 +136,53 @@ func TestOFACRejectsAListWithNoAddresses(t *testing.T) {
 		t.Fatal("an empty list must not replace a good one")
 	}
 }
+
+func TestOFACRetriesQuicklyUntilTheFirstLoad(t *testing.T) {
+	// The list used to be retried only at the next 12-hour refresh: one failed download at startup
+	// left the OFAC card saying "download failed" for half a day.
+	var requests atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if requests.Add(1) <= 3 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = w.Write(sample(t))
+	}))
+	defer srv.Close()
+	o := &OFAC{
+		URL: srv.URL, Client: srv.Client(), Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: time.Now,
+		Refresh: time.Hour, RetryMin: 5 * time.Millisecond, RetryMax: 20 * time.Millisecond,
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	o.Start(ctx)
+	deadline := time.Now().Add(3 * time.Second)
+	for o.Lookup(ctx, lookup.Query{Address: "TNiq9AXBp9EjUqhDhrwrfvAA8U3GUQZH81"}).Status != lookup.StatusFlagged {
+		if time.Now().After(deadline) {
+			t.Fatalf("list not loaded after %d requests", requests.Load())
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if n := requests.Load(); n != 4 {
+		t.Errorf("%d requests, want 3 failures and 1 success", n)
+	}
+}
+
+func TestOFACWaitBetweenDownloads(t *testing.T) {
+	o := &OFAC{Refresh: 12 * time.Hour, RetryMin: 30 * time.Second, RetryMax: 30 * time.Minute}
+	for _, tc := range []struct {
+		failures int
+		want     time.Duration
+	}{
+		{0, 12 * time.Hour},   // loaded: next scheduled refresh
+		{1, 30 * time.Second}, // failed: retry soon
+		{2, time.Minute},      // and back off
+		{3, 2 * time.Minute},
+		{7, 30 * time.Minute},  // capped
+		{60, 30 * time.Minute}, // no overflow after many failures
+	} {
+		if got := o.wait(tc.failures); got != tc.want {
+			t.Errorf("after %d failures: %s, want %s", tc.failures, got, tc.want)
+		}
+	}
+}
