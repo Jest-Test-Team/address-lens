@@ -42,7 +42,21 @@ func New(svc Looker, cfg Config, log *slog.Logger) http.Handler {
 	static, _ := fs.Sub(webFS, "web")
 
 	mux := http.NewServeMux()
-	mux.Handle("GET /", http.FileServerFS(static))
+	// Each static file gets its own route instead of one "GET /" catch-all. A catch-all also
+	// matched GET /api/lookup, which then answered 404 as if the endpoint did not exist, and it
+	// can't coexist with the any-method route below.
+	files := http.FileServerFS(static)
+	mux.Handle("GET /{$}", files)
+	_ = fs.WalkDir(static, ".", func(path string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			mux.Handle("GET /"+path, files)
+		}
+		return nil
+	})
+	mux.HandleFunc("/api/lookup", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Allow", "POST")
+		writeError(w, http.StatusMethodNotAllowed, "請用 POST 查詢")
+	})
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = w.Write([]byte("ok\n"))
