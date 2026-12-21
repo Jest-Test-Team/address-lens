@@ -163,3 +163,42 @@ func TestPageNeverSaysSafe(t *testing.T) {
 		}
 	}
 }
+
+func TestLookupRefusesOtherMethodsWith405(t *testing.T) {
+	// Found by address-lens-e2e: GET /api/lookup fell through to the static file handler and
+	// answered 404, as if the endpoint did not exist.
+	l := &stubLooker{}
+	srv := newTestServer(t, l, 100)
+	for _, method := range []string{"GET", "HEAD", "PUT", "DELETE", "PATCH"} {
+		req, _ := http.NewRequest(method, srv.URL+"/api/lookup", nil)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != 405 || res.Header.Get("Allow") != "POST" {
+			t.Errorf("%s: %d, Allow %q", method, res.StatusCode, res.Header.Get("Allow"))
+		}
+	}
+	if l.calls != 0 {
+		t.Errorf("a refused method reached the lookup: %d calls", l.calls)
+	}
+}
+
+func TestStaticFilesAndUnknownPaths(t *testing.T) {
+	srv := newTestServer(t, &stubLooker{}, 10)
+	for path, want := range map[string]int{"/": 200, "/app.js": 200, "/style.css": 200, "/index.html": 301, "/nope": 404, "/api/nope": 404} {
+		res, err := http.Get(srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		// The client follows redirects, so /index.html ends at / with 200.
+		if path == "/index.html" {
+			want = 200
+		}
+		if res.StatusCode != want {
+			t.Errorf("%s: %d, want %d", path, res.StatusCode, want)
+		}
+	}
+}
